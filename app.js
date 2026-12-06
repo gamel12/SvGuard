@@ -337,14 +337,16 @@ function calcIoU(bboxA, bboxB) {
 // Cari objek yang sudah ada di stationaryObjs yang paling cocok dengan
 // prediksi baru menggunakan IoU ≥ threshold (0.35)
 const IOU_THRESHOLD = 0.35;
+const MAX_MISSED_FRAMES = 12; // toleransi deteksi putus-putus (~3 detik pada 4 FPS)
 
 function findMatchingKey(pred) {
   let bestKey   = null;
   let bestScore = IOU_THRESHOLD;
   Object.entries(stationaryObjs).forEach(([k, obj]) => {
-    if (obj.label !== pred.class) return;     // harus kelas yang sama
     const iou = calcIoU(pred.bbox, obj.bbox);
-    if (iou > bestScore) { bestScore = iou; bestKey = k; }
+    // kelas sama: IoU >= 0.35; kelas beda (AI ragu-ragu): wajib IoU >= 0.6
+    const need = (obj.label === pred.class) ? IOU_THRESHOLD : 0.6;
+    if (iou >= need && iou > bestScore) { bestScore = iou; bestKey = k; }
   });
   return bestKey;
 }
@@ -502,7 +504,7 @@ function analyzeOwnership(items, persons) {
     // ── Multi-frame confirmation: barang harus muncul CONFIRM_FRAMES kali ──
     const pendingKey = objKey(item);
     seen.add(pendingKey);
-    if (!confirmItem(item)) return; // belum cukup frame → skip
+    if (!findMatchingKey(item) && !confirmItem(item)) return; // sudah dilacak → lewati konfirmasi
 
     // ── Background subtraction: skip jika sama dengan frame referensi ──
     if (bgEnabled && bgReady && !isSignificantlyDifferentFromBg(item.bbox)) return;
@@ -544,6 +546,7 @@ function analyzeOwnership(items, persons) {
     }
 
     const obj = stationaryObjs[key];
+    obj.missed = 0;
 
     // Update bbox dengan smooth interpolation (EWMA) agar tidak jumping
     const alpha = 0.3; // bobot update baru vs lama
@@ -603,7 +606,11 @@ function analyzeOwnership(items, persons) {
 
   // Bersihkan objek yang tidak cocok dengan IoU maupun tidak terlihat
   Object.keys(stationaryObjs).forEach(k => {
-    if (!matchedKeys.has(k)) delete stationaryObjs[k];
+    if (!matchedKeys.has(k)) {
+      const o = stationaryObjs[k];
+      o.missed = (o.missed || 0) + 1;
+      if (o.missed > MAX_MISSED_FRAMES) delete stationaryObjs[k];
+    }
   });
 
   // Bersihkan pending items yang tidak terlihat lagi
