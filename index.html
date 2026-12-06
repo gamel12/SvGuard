@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SVGuard — Deteksi Barang Tertinggal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<!-- ═══ HEADER ═══ -->
+<header>
+  <div class="logo">SV<span>//</span>GUARD <em>v2</em></div>
+  <div class="header-center">
+    <div class="pill off" id="modelPill">MODEL: LOADING</div>
+    <div class="pill off" id="camPill">CAM: OFF</div>
+    <div class="pill off" id="detPill">DETEKSI: OFF</div>
+    <div class="pill off" id="alarmPill">ALARM: ON</div>
+    <div class="pill off" id="crowdPill">ORANG: 0</div>
+    <div class="pill off" id="bgPill">BG: OFF</div>
+    <div class="pill off" id="suspPill">PERILAKU: NORMAL</div>
+    <div class="pill off" id="surgePill">SURGE: NORMAL</div>
+    <div class="pill off" id="zonePill">ZONA: OFF</div>
+  </div>
+  <div class="header-right">
+    <button class="icon-btn" id="btnAlarm" title="Toggle Alarm" onclick="toggleAlarm()">🔔</button>
+    <button class="icon-btn" title="Fullscreen" onclick="toggleFullscreen()">⛶</button>
+  </div>
+</header>
+
+<!-- ═══ MODEL LOADING OVERLAY ═══ -->
+<div class="global-loading" id="globalLoading">
+  <div class="loading-box">
+    <div class="loading-text">MEMUAT MODEL AI</div>
+    <div class="loading-bar"><div class="loading-progress" id="loadingBar"></div></div>
+    <div class="loading-sub">TensorFlow.js · COCO-SSD MobileNet v2</div>
+  </div>
+</div>
+
+<!-- ═══ MAIN LAYOUT ═══ -->
+<div class="app-layout">
+
+  <!-- LEFT: Camera Panel -->
+  <div class="cam-section">
+
+    <!-- Toolbar -->
+    <div class="cam-toolbar">
+      <div class="toolbar-left">
+        <button class="btn primary" id="btnCam" onclick="toggleCamera()">▶ Aktifkan Kamera</button>
+        <button class="btn" id="btnDetect" onclick="toggleDetection()" disabled>⬡ Mulai Deteksi</button>
+        <button class="btn" id="btnBgCapture" onclick="captureBackground()" disabled>📷 Ambil Frame Referensi</button>
+        <button class="btn danger-btn" id="btnBgClear" onclick="clearBackground()" style="display:none">✕ Hapus BG</button>
+        <button class="btn" id="btnBgToggle" onclick="toggleBgSubtraction()">BG Sub: ON</button>
+        <button class="btn" onclick="openWhitelist()">☰ Whitelist</button>
+        <button class="btn" id="btnSusp" onclick="toggleSuspicious()">👁 Perilaku: ON</button>
+        <button class="btn" id="btnCrowdSurge" onclick="toggleCrowdSurge()">👥 Surge: ON</button>
+        <button class="btn" id="btnZone" onclick="toggleZoneMode()">⬡ Zona Pantau</button>
+        <button class="btn danger-btn" onclick="clearAll()">✕ Reset</button>
+      </div>
+      <div class="toolbar-right">
+        <label class="setting-label">Waktu Alert:
+          <select id="alertTime" onchange="updateAlertTime(this.value)">
+            <option value="5">5 detik</option>
+            <option value="10" selected>10 detik</option>
+            <option value="20">20 detik</option>
+            <option value="30">30 detik</option>
+            <option value="60">1 menit</option>
+          </select>
+        </label>
+        <label class="setting-label">Sensitivitas:
+          <input type="range" id="sensitivity" min="10" max="90" value="40" oninput="updateThreshold(this.value)">
+          <span id="sensVal">40%</span>
+        </label>
+        <label class="setting-label">Radius Pemilik:
+          <input type="range" id="ownerRadius" min="10" max="50" value="20" oninput="updateOwnerRadius(this.value)">
+          <span id="radiusVal">20%</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Camera View -->
+    <div class="cam-wrap">
+      <!-- No camera state -->
+      <div class="no-cam" id="noCam">
+        <div class="no-cam-icon">📷</div>
+        <p>Kamera belum aktif</p>
+        <p class="sub">Klik <strong>Aktifkan Kamera</strong> untuk memulai</p>
+        <button class="btn primary" onclick="toggleCamera()" style="margin-top:14px">▶ Aktifkan Kamera</button>
+      </div>
+
+      <video id="videoEl" autoplay muted playsinline style="display:none"></video>
+      <canvas id="canvasEl"></canvas>
+      <!-- Canvas khusus untuk menggambar zona (di atas canvas deteksi) -->
+      <canvas id="zoneCanvas" style="display:none"></canvas>
+
+      <!-- Badge zona aktif -->
+      <div class="zone-hud" id="zoneHud" style="display:none">
+        <span id="zoneHudCount">0</span> zona aktif
+      </div>
+
+      <!-- Banner mode gambar zona -->
+      <div class="zone-draw-hint" id="zoneDrawHint" style="display:none">
+        ✏ Klik &amp; seret untuk menggambar zona pantau
+      </div>
+
+      <!-- HUD overlays -->
+      <div class="overlay-grid"></div>
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <div class="hud-top" id="hudTop">SISTEM STANDBY</div>
+      <div class="scan-anim" id="scanAnim" style="display:none"></div>
+      <div class="obj-counter" id="objCounter" style="display:none">0 obj terdeteksi</div>
+      <div class="fps-badge" id="fpsBadge" style="display:none">0 FPS</div>
+
+      <div class="people-hud" id="peopleHud" style="display:none">
+        <div class="people-hud-num" id="peopleCount">0</div>
+        <div class="people-hud-label">ORANG</div>
+      </div>
+
+      <div class="crowd-alert" id="crowdAlert" style="display:none">
+        👥 AREA SEPI — BARANG TANPA PENGAWASAN!
+      </div>
+
+      <div class="alert-banner" id="alertBanner">⚠ BARANG TERTINGGAL TERDETEKSI!</div>
+      <div class="surge-banner" id="surgeBanner" style="display:none">👥 KERUMUNAN TIBA-TIBA!</div>
+    </div>
+
+    <!-- Evidence Strip -->
+    <div class="evidence-strip">
+      <div class="strip-label">📸 BUKTI</div>
+      <div class="evidence-thumbs" id="evidenceThumbs">
+        <span class="no-evidence">Tangkapan otomatis saat alert</span>
+      </div>
+      <button class="btn danger-btn" onclick="clearEvidence()" style="flex-shrink:0">Hapus</button>
+    </div>
+  </div>
+
+  <!-- RIGHT: Sidebar -->
+  <div class="sidebar">
+
+    <!-- Stats -->
+    <div class="sidebar-section">
+      <div class="sec-label">Statistik Sesi</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">TOTAL ALERT</div>
+          <div class="stat-val danger" id="statAlerts">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">OBJ TERPANTAU</div>
+          <div class="stat-val warn" id="statCurrent">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">BUKTI TERSIMPAN</div>
+          <div class="stat-val" id="statEvidence">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">DURASI (dtk)</div>
+          <div class="stat-val" id="statDuration">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- People Counter Panel -->
+    <div class="sidebar-section">
+      <div class="sec-label">Hitungan Orang Real-time</div>
+      <div class="people-panel">
+        <div class="people-big">
+          <div class="people-num" id="sidebarPeopleCount">0</div>
+          <div class="people-unit">orang di area</div>
+        </div>
+        <div class="people-stats">
+          <div class="pstat">
+            <div class="pstat-val" id="peoplePeak">0</div>
+            <div class="pstat-label">Tertinggi sesi</div>
+          </div>
+          <div class="pstat">
+            <div class="pstat-val" id="peopleAvg">0</div>
+            <div class="pstat-label">Rata-rata</div>
+          </div>
+          <div class="pstat">
+            <div class="pstat-val" id="peopleAloneItems">0</div>
+            <div class="pstat-label">Barang tanpa org</div>
+          </div>
+        </div>
+        <div class="density-bar-wrap">
+          <div class="density-label-row">
+            <span>Kepadatan area</span>
+            <span id="densityLabel">Sepi</span>
+          </div>
+          <div class="density-bar">
+            <div class="density-fill" id="densityFill"></div>
+          </div>
+        </div>
+        <div class="crowd-history-label">Riwayat 60 detik terakhir</div>
+        <canvas id="sparklineCanvas" height="36" style="width:100%;display:block;border-radius:3px"></canvas>
+      </div>
+    </div>
+
+    <!-- Crowd Surge Panel -->
+    <div class="sidebar-section">
+      <div class="sec-label">Deteksi Kerumunan</div>
+      <div class="surge-stats">
+        <div class="surge-stat">
+          <div class="surge-stat-val" id="surgeCount">0</div>
+          <div class="surge-stat-lbl">Alert surge</div>
+        </div>
+        <div class="surge-stat">
+          <div class="surge-stat-val" id="surgeMax">0</div>
+          <div class="surge-stat-lbl">Puncak orang</div>
+        </div>
+        <div class="surge-stat">
+          <div class="surge-stat-val" id="surgeDelta">+0</div>
+          <div class="surge-stat-lbl">Δ dalam 10 dtk</div>
+        </div>
+      </div>
+      <div class="surge-graph-label">Riwayat kerumunan (10 dtk terakhir)</div>
+      <canvas id="crowdGraphCanvas" height="50" style="width:100%;display:block;border-radius:3px;margin-top:4px"></canvas>
+      <div class="surge-threshold-note">
+        Surge terpicu jika jumlah orang naik ≥ <strong id="surgeThresholdVal">3</strong> dalam 10 dtk
+      </div>
+    </div>
+
+    <!-- Zona Pantau Panel -->
+    <div class="sidebar-section" id="zonePanel">
+      <div class="sec-label">
+        Zona Pantau
+        <span class="badge" id="zoneBadge" style="display:none;background:var(--color-background-info);color:var(--color-text-info)">0</span>
+      </div>
+      <div class="zone-controls">
+        <button class="btn primary" id="btnZoneSidebar" onclick="toggleZoneMode()" style="width:100%">✏ Gambar Zona Baru</button>
+        <button class="btn danger-btn" onclick="clearAllZones()" style="width:100%;margin-top:6px">✕ Hapus Semua Zona</button>
+      </div>
+      <div class="zone-list" id="zoneList">
+        <div class="zone-empty">Belum ada zona — klik gambar zona baru</div>
+      </div>
+      <div class="zone-info">
+        Jika ada zona aktif, hanya objek <em>di dalam zona</em> yang dipantau.
+      </div>
+    </div>
+
+    <!-- Alert Log -->
+    <div class="sidebar-section log-section">
+      <div class="sec-label">
+        Log Alert
+        <span id="alertBadge" class="badge" style="display:none">0</span>
+      </div>
+      <div class="alert-log" id="alertLog">
+        <div class="log-empty">Belum ada alert</div>
+      </div>
+    </div>
+
+    <!-- System Log -->
+    <div class="sys-log" id="sysLog"></div>
+  </div>
+</div>
+
+<!-- ═══ ALARM MODAL ═══ -->
+<div class="modal-overlay" id="alarmModal" style="display:none">
+  <div class="modal">
+    <div class="modal-title">⚠ BARANG TERTINGGAL TERDETEKSI</div>
+    <div class="modal-body" id="modalBody">—</div>
+    <div class="modal-actions">
+      <button class="btn primary" onclick="acknowledgeAlarm()">✓ Diakui — Hentikan Alarm</button>
+      <button class="btn" onclick="closeModal()">Tutup</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ EVIDENCE MODAL ═══ -->
+<div class="modal-overlay" id="evidenceModal" style="display:none">
+  <div class="modal modal-wide">
+    <div class="modal-title">📸 Detail Bukti</div>
+    <img id="evidenceImg" src="" style="width:100%;border-radius:6px;margin:12px 0">
+    <div id="evidenceMeta" style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:12px"></div>
+    <div class="modal-actions">
+      <button class="btn primary" onclick="downloadEvidence()">⬇ Unduh Gambar</button>
+      <button class="btn" onclick="closeEvidenceModal()">Tutup</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ WHITELIST MODAL ═══ -->
+<div class="modal-overlay" id="whitelistModal" style="display:none">
+  <div class="modal modal-wide">
+    <div class="modal-title" style="color:var(--accent)">☰ WHITELIST BARANG TETAP</div>
+    <div class="modal-body" style="color:var(--text)">
+      Barang yang ada di whitelist <strong>tidak akan pernah memicu alert</strong>, meskipun diam selamanya.<br>
+      <span style="font-size:10px;opacity:.5">Contoh: kursi, meja, tanaman, monitor, printer.</span>
+    </div>
+
+    <!-- Scan mode: klik objek di video untuk whitelist langsung -->
+    <div class="wl-scan-box" id="wlScanBox" style="display:none">
+      <canvas id="wlCanvas"></canvas>
+      <div class="wl-scan-hint">Klik objek di video untuk menambahkan ke whitelist</div>
+      <button class="btn danger-btn" onclick="closeWlScan()" style="margin-top:8px;width:100%">✕ Tutup Mode Scan</button>
+    </div>
+
+    <div class="wl-actions">
+      <button class="btn primary" id="btnWlScan" onclick="startWlScan()">📷 Klik Objek di Video</button>
+      <div style="font-family:var(--mono);font-size:10px;color:var(--muted);align-self:center">atau tambah manual:</div>
+      <select id="wlSelect" style="font-family:var(--mono);font-size:11px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);border-radius:4px;padding:6px 8px;flex:1">
+        <option value="">— Pilih kategori barang —</option>
+        <option value="chair">Kursi</option>
+        <option value="couch">Sofa</option>
+        <option value="dining table">Meja</option>
+        <option value="tv">TV / Monitor</option>
+        <option value="laptop">Laptop</option>
+        <option value="keyboard">Keyboard</option>
+        <option value="mouse">Mouse</option>
+        <option value="potted plant">Tanaman</option>
+        <option value="vase">Vas</option>
+        <option value="clock">Jam Dinding</option>
+        <option value="book">Buku</option>
+        <option value="bottle">Botol</option>
+        <option value="remote">Remote</option>
+        <option value="backpack">Tas Ransel</option>
+        <option value="handbag">Tas Tangan</option>
+        <option value="suitcase">Koper</option>
+        <option value="umbrella">Payung</option>
+        <option value="cell phone">Ponsel</option>
+        <option value="scissors">Gunting</option>
+        <option value="camera">Kamera</option>
+      </select>
+      <button class="btn" onclick="addToWhitelist()">＋ Tambah</button>
+    </div>
+
+    <!-- Daftar whitelist aktif -->
+    <div class="wl-list-label">Whitelist aktif (<span id="wlCount">0</span> barang):</div>
+    <div class="wl-list" id="wlList">
+      <div class="wl-empty">Belum ada barang di whitelist</div>
+    </div>
+
+    <div class="modal-actions" style="margin-top:14px">
+      <button class="btn primary" onclick="closeWhitelist()">✓ Simpan & Tutup</button>
+      <button class="btn danger-btn" onclick="clearWhitelist()">✕ Hapus Semua</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
