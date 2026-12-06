@@ -17,3 +17,16 @@ Atau aktifkan GitHub Pages pada repo ini untuk demo online.
 
 ## Status
 Prototipe, masih dalam pengembangan.
+
+**Demo online:** https://gamel12.github.io/SvGuard/
+**Video demo (28 detik):** [screenshots/demo.mp4](screenshots/demo.mp4)
+
+## Tampilan
+
+Peringatan saat barang ditinggal pemiliknya:
+
+![Alarm barang tertinggal](screenshots/alarm.png)
+
+Bukti tangkapan otomatis (barang diberi kotak dan label, lengkap dengan waktu):
+
+![Bukti tangkapan](screenshots/bukti.png)
